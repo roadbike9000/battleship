@@ -25,9 +25,7 @@ class Board:
     def __init__(self) -> None:
         """Initialize an empty 10x10 game board."""
         self.size: int = 10
-        self.grid: list[list[str]] = [
-            ["~"] * self.size for _ in range(self.size)
-        ]
+        self.grid: list[list[str]] = [["~"] * self.size for _ in range(self.size)]
         self.ships: list[Ship] = []
 
     def display(self) -> None:
@@ -37,6 +35,28 @@ class Board:
         for index, row in enumerate(self.grid):
             print(str(index + 1) + " " + " ".join(row))
 
-
-board = Board()
-board.display()
+    def place_ship(self, ship: Ship, row: int, col: int, direction: str) -> bool:
+        """
+        Place a ship on the board if it fits and does not overlap.
+        Ret
+        """
+        if direction not in ("H", "V"):
+            return False
+        if direction == "H":
+            if col + ship.size > self.size:
+                return False
+            for i in range(ship.size):
+                if self.grid[row][col + i] != "~":
+                    return False
+            for i in range(ship.size):
+                self.grid[row][col + i] = "S"
+        elif direction == "V":
+            if row + ship.size > self.size:
+                return False
+            for i in range(ship.size):
+                if self.grid[row + i][col] != "~":
+                    return False
+            for i in range(ship.size):
+                self.grid[row + i][col] = "S"
+        self.ships.append(ship)
+        return True
