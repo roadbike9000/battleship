@@ -1,7 +1,8 @@
 """Unit tests for the Game class.
 
 These tests verify that the Game class correctly initializes,
-sets up boards, processes guesses, and detects winners.
+sets up boards, processes guesses, detects winners, and
+displays the sunk ship tally correctly.
 """
 
 import sys
@@ -193,7 +194,7 @@ class TestProcessGuess:
 
     def test_hit_returns_true(self, game: Game) -> None:
         """A guess on a ship cell should return True."""
-        ship = self._place_ship_at(game.opponent, 0, 0)
+        self._place_ship_at(game.opponent, 0, 0)
         result = game.process_guess(game.current_player, game.opponent, 0, 0)
         assert result is True
 
@@ -248,6 +249,125 @@ class TestProcessGuess:
         game.process_guess(game.current_player, game.opponent, 0, 0)
         assert not ship.is_sunk()
 
+    def test_hit_prints_hit_message(
+        self, game: Game, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """process_guess() should print a hit message when a ship cell is hit."""
+        self._place_ship_at(game.opponent, 0, 0)
+        game.process_guess(game.current_player, game.opponent, 0, 0)
+        captured = capsys.readouterr()  # type: ignore[assignment]
+        assert "HIT" in captured.out
+
+    def test_sunk_ship_prints_sunk_message(
+        self, game: Game, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """process_guess() should print a sunk message when a ship is fully hit."""
+        self._place_ship_at(game.opponent, 0, 0)
+        game.process_guess(game.current_player, game.opponent, 0, 0)
+        captured = capsys.readouterr()  # type: ignore[assignment]
+        assert "sunk" in captured.out
+
+    def test_miss_prints_miss_message(
+        self, game: Game, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """process_guess() should print a miss message when an empty cell is hit."""
+        game.process_guess(game.current_player, game.opponent, 0, 0)
+        captured = capsys.readouterr()  # type: ignore[assignment]
+        assert "missed" in captured.out
+
+    def test_partial_hit_does_not_print_sunk_message(
+        self, game: Game, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """process_guess() should not print a sunk message for a partial hit."""
+        ship = Ship("Destroyer", 2)
+        game.opponent.board.place_ship(ship, 0, 0, "H")
+        game.process_guess(game.current_player, game.opponent, 0, 0)
+        captured = capsys.readouterr()  # type: ignore[assignment]
+        assert "sunk" not in captured.out
+
+
+# ---------------------------------------------------------------------------
+# Sunk summary tests
+# ---------------------------------------------------------------------------
+
+class TestSunkSummary:
+    """Tests that verify _sunk_summary() returns the correct tally string."""
+
+    def test_summary_shows_zero_when_no_ships_sunk(self, game: Game) -> None:
+        """Tally should show 0/0 when no ships have been placed or sunk."""
+        result = game._sunk_summary(game.opponent)
+        assert "0/" in result
+
+    def test_summary_shows_correct_total_after_setup(
+        self, setup_game: Game
+    ) -> None:
+        """Tally should show 0/5 at the start of a set up game."""
+        result = setup_game._sunk_summary(setup_game.opponent)
+        assert "0/5" in result
+
+    def test_summary_shows_sunk_count_after_one_sunk(
+        self, game: Game
+    ) -> None:
+        """Tally should show 1/1 after one ship is sunk."""
+        ship = Ship("Destroyer", 1)
+        game.opponent.board.place_ship(ship, 0, 0, "H")
+        ship.hit()
+        result = game._sunk_summary(game.opponent)
+        assert "1/1" in result
+
+    def test_summary_includes_sunk_ship_name(self, game: Game) -> None:
+        """Tally should include the name of the sunk ship."""
+        ship = Ship("Destroyer", 1)
+        game.opponent.board.place_ship(ship, 0, 0, "H")
+        ship.hit()
+        result = game._sunk_summary(game.opponent)
+        assert "Destroyer" in result
+
+    def test_summary_excludes_unsunk_ship_names(self, game: Game) -> None:
+        """Tally should not include names of ships still afloat."""
+        ship1 = Ship("Destroyer", 1)
+        ship2 = Ship("Carrier", 1)
+        game.opponent.board.place_ship(ship1, 0, 0, "H")
+        game.opponent.board.place_ship(ship2, 2, 0, "H")
+        ship1.hit()
+        result = game._sunk_summary(game.opponent)
+        assert "Destroyer" in result
+        assert "Carrier" not in result
+
+    def test_summary_shows_multiple_sunk_ships(self, game: Game) -> None:
+        """Tally should list all sunk ship names when multiple are sunk."""
+        ship1 = Ship("Destroyer", 1)
+        ship2 = Ship("Cruiser", 1)
+        game.opponent.board.place_ship(ship1, 0, 0, "H")
+        game.opponent.board.place_ship(ship2, 2, 0, "H")
+        ship1.hit()
+        ship2.hit()
+        result = game._sunk_summary(game.opponent)
+        assert "2/2" in result
+        assert "Destroyer" in result
+        assert "Cruiser" in result
+
+    def test_summary_shows_no_names_when_nothing_sunk(
+        self, game: Game
+    ) -> None:
+        """Tally should not include parentheses when no ships are sunk."""
+        ship = Ship("Destroyer", 2)
+        game.opponent.board.place_ship(ship, 0, 0, "H")
+        result = game._sunk_summary(game.opponent)
+        assert "(" not in result
+
+    def test_sunk_tally_appears_in_play_turn_output(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """The sunk tally should appear in the output of play_turn()."""
+        player1 = DeterministicPlayer("Alice")
+        player2 = DeterministicPlayer("Bob")
+        game = Game(player1, player2)
+        game.setup()
+        game.play_turn()
+        captured = capsys.readouterr()  # type: ignore[assignment]
+        assert "Opponent's ships sunk:" in captured.out
+
 
 # ---------------------------------------------------------------------------
 # Check winner tests
@@ -288,24 +408,24 @@ class TestCheckWinner:
 class TestRun:
     """Tests that verify the game loop runs correctly end to end."""
 
-    def test_game_ends_when_all_ships_sunk(self, capsys: pytest.CaptureFixture) -> None:
+    def test_game_ends_when_all_ships_sunk(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
         """The game loop should end and announce a winner when all ships are sunk."""
         player1 = DeterministicPlayer("Alice")
         player2 = DeterministicPlayer("Bob")
         game = Game(player1, player2)
-        game.setup()
         game.run()
-        captured = capsys.readouterr()
+        captured = capsys.readouterr()  # type: ignore[assignment]
         assert "wins!" in captured.out
 
     def test_winner_name_appears_in_output(
-        self, capsys: pytest.CaptureFixture
+        self, capsys: pytest.CaptureFixture[str]
     ) -> None:
         """The winner's name should appear in the game output."""
         player1 = DeterministicPlayer("Alice")
         player2 = DeterministicPlayer("Bob")
         game = Game(player1, player2)
-        game.setup()
         game.run()
-        captured = capsys.readouterr()
+        captured = capsys.readouterr()  # type: ignore[assignment]
         assert "Alice" in captured.out or "Bob" in captured.out

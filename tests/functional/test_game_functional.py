@@ -111,6 +111,38 @@ class TestFullGameFlow:
         captured = capsys.readouterr()  # type: ignore[assignment]
         assert "Welcome to Battleship" in captured.out
 
+    def test_hit_messages_appear_in_output(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """HIT messages should appear in the output of a full game."""
+        player1 = DeterministicPlayer("Alice")
+        player2 = DeterministicPlayer("Bob")
+        run_full_game(player1, player2)
+        captured = capsys.readouterr()  # type: ignore[assignment]
+        assert "HIT" in captured.out
+
+    def test_sunk_messages_appear_in_output(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """Sunk messages should appear in the output of a full game."""
+        player1 = DeterministicPlayer("Alice")
+        player2 = DeterministicPlayer("Bob")
+        run_full_game(player1, player2)
+        captured = capsys.readouterr()  # type: ignore[assignment]
+        assert "sunk" in captured.out
+
+    def test_all_five_ships_produce_sunk_messages(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """Every ship name should appear in a sunk message during a full game."""
+        player1 = DeterministicPlayer("Alice")
+        player2 = DeterministicPlayer("Bob")
+        run_full_game(player1, player2)
+        captured = capsys.readouterr()  # type: ignore[assignment]
+        ship_names = [name for name, _ in Game.SHIPS]
+        sunk_ships = [name for name in ship_names if name in captured.out]
+        assert len(sunk_ships) == 5
+
     def test_hunt_target_ai_completes_full_game(
         self, capsys: pytest.CaptureFixture[str]
     ) -> None:
@@ -161,15 +193,28 @@ class TestBoardStateIntegrity:
                     assert cell in valid_symbols
 
     def test_no_cell_guessed_twice(self) -> None:
-        """No player should guess the same coordinate twice in a full game."""
+        """No player should guess the same coordinate twice in a full game.
+
+        A player's guesses are applied to the opponent's board, so we compare
+        player1's guesses against player2's board and vice versa.
+        """
         player1 = DeterministicPlayer("Alice")
         player2 = DeterministicPlayer("Bob")
         game = run_full_game(player1, player2)
-        for player in [game.player1, game.player2]:
-            marked_cells = sum(
-                1 for row in player.board.grid for cell in row if cell in ("X", "O")
-            )
-            assert marked_cells == len(player.guesses)
+        marked_on_p2_board = sum(
+            1
+            for row in game.player2.board.grid
+            for cell in row
+            if cell in ("X", "O")
+        )
+        marked_on_p1_board = sum(
+            1
+            for row in game.player1.board.grid
+            for cell in row
+            if cell in ("X", "O")
+        )
+        assert marked_on_p2_board == len(game.player1.guesses)
+        assert marked_on_p1_board == len(game.player2.guesses)
 
     def test_hit_cells_correspond_to_ship_coords(self) -> None:
         """Every 'X' on a board should correspond to a known ship coordinate."""
@@ -293,3 +338,55 @@ class TestTurnAlternation:
         game = run_full_game(player1, player2)
         guess_diff = abs(len(game.player1.guesses) - len(game.player2.guesses))
         assert guess_diff <= 1
+
+
+# ---------------------------------------------------------------------------
+# Sunk tally display tests
+# ---------------------------------------------------------------------------
+
+
+class TestSunkTallyDisplay:
+    """Tests that verify the sunk ship tally displays correctly in a full game."""
+
+    def test_sunk_tally_appears_every_turn(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """The sunk tally header should appear in the output of a full game."""
+        player1 = DeterministicPlayer("Alice")
+        player2 = DeterministicPlayer("Bob")
+        run_full_game(player1, player2)
+        captured = capsys.readouterr()  # type: ignore[assignment]
+        assert "Opponent's ships sunk:" in captured.out
+
+    def test_sunk_tally_starts_at_zero(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """The tally should show 0/5 on the very first turn."""
+        player1 = DeterministicPlayer("Alice")
+        player2 = DeterministicPlayer("Bob")
+        game = Game(player1, player2)
+        game.setup()
+        game.play_turn()
+        captured = capsys.readouterr()  # type: ignore[assignment]
+        assert "0/5" in captured.out
+
+    def test_sunk_tally_shows_5_of_5_at_game_end(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """The tally should reach 5/5 by the end of the game."""
+        player1 = DeterministicPlayer("Alice")
+        player2 = DeterministicPlayer("Bob")
+        run_full_game(player1, player2)
+        captured = capsys.readouterr()  # type: ignore[assignment]
+        assert "5/5" in captured.out
+
+    def test_sunk_tally_includes_ship_names_when_sunk(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """At least one ship name should appear in the tally by end of game."""
+        player1 = DeterministicPlayer("Alice")
+        player2 = DeterministicPlayer("Bob")
+        run_full_game(player1, player2)
+        captured = capsys.readouterr()  # type: ignore[assignment]
+        ship_names = [name for name, _ in Game.SHIPS]
+        assert any(name in captured.out for name in ship_names)

@@ -1,6 +1,8 @@
 """Battleship game implementation using object-oriented programming."""
 
+import os
 import random
+import sys
 from abc import ABC, abstractmethod
 
 
@@ -33,11 +35,19 @@ class Board:
         self.ships: list[Ship] = []
 
     def display(self) -> None:
-        """Print the board to the terminal."""
+        """Print the board showing all cells including ship positions."""
         letters = "ABCDEFGHIJ"
         print("  " + " ".join(letters))
         for index, row in enumerate(self.grid):
             print(str(index + 1) + " " + " ".join(row))
+
+    def display_hidden(self) -> None:
+        """Print the board hiding ship positions — used for the opponent's board."""
+        letters = "ABCDEFGHIJ"
+        print("  " + " ".join(letters))
+        for index, row in enumerate(self.grid):
+            hidden_row = ["~" if cell == "S" else cell for cell in row]
+            print(str(index + 1) + " " + " ".join(hidden_row))
 
     def place_ship(self, ship: Ship, row: int, col: int, direction: str) -> bool:
         """Place a ship on the board if it fits and does not overlap."""
@@ -246,6 +256,12 @@ class Game:
         self.current_player: Player = player1
         self.opponent: Player = player2
 
+    def _clear_screen(self) -> None:
+        """Clear the terminal screen unless running in test mode."""
+        if not os.getenv("TESTING"):
+            sys.stdout.write("\033[2J\033[H")
+            sys.stdout.flush()
+
     def _switch_turns(self) -> None:
         """Swap the current player and opponent."""
         self.current_player, self.opponent = self.opponent, self.current_player
@@ -265,6 +281,16 @@ class Game:
         """Set up both players' boards."""
         self._setup_board(self.player1)
         self._setup_board(self.player2)
+
+    def _sunk_summary(self, player: Player) -> str:
+        """Return a tally string of sunk ships for the given player's board."""
+        total = len(player.board.ships)
+        sunk_ships = [ship for ship in player.board.ships if ship.is_sunk()]
+        sunk_count = len(sunk_ships)
+        if sunk_count == 0:
+            return f"Opponent's ships sunk: 0/{total}"
+        names = ", ".join(ship.name for ship in sunk_ships)
+        return f"Opponent's ships sunk: {sunk_count}/{total} ({names})"
 
     def process_guess(
         self, guesser: Player, target: Player, row: int, col: int
@@ -292,15 +318,21 @@ class Game:
 
     def play_turn(self) -> None:
         """Play a single turn for the current player."""
-        print(f"\n{self.current_player.name}'s turn.")
-        print("Opponent's board:")
-        self.opponent.board.display()
+        self._clear_screen()
+        print(f"{self.current_player.name}'s turn.")
+        print("\nYour board:")
+        self.current_player.board.display()
+        print("\nOpponent's board:")
+        self.opponent.board.display_hidden()
+        print(f"\n{self._sunk_summary(self.opponent)}")
         row, col = self.current_player.make_guess()
         self.process_guess(self.current_player, self.opponent, row, col)
+        print(f"\n{self._sunk_summary(self.opponent)}")
 
     def run(self) -> None:
         """Run the main game loop until one player wins."""
         self.setup()
+        self._clear_screen()
         print("Welcome to Battleship!")
         while True:
             self.play_turn()
