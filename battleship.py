@@ -1,5 +1,6 @@
 """Battleship game implementation using object-oriented programming."""
 
+import random
 from abc import ABC, abstractmethod
 
 
@@ -11,6 +12,7 @@ class Ship:
         self.name: str = name
         self.size: int = size
         self.hits: int = 0
+        self.coords: list[tuple[int, int]] = []
 
     def is_sunk(self) -> bool:
         """Check if the ship is sunk."""
@@ -49,6 +51,7 @@ class Board:
                     return False
             for i in range(ship.size):
                 self.grid[row][col + i] = "S"
+            ship.coords = [(row, col + i) for i in range(ship.size)]
         elif direction == "V":
             if row + ship.size > self.size:
                 return False
@@ -57,6 +60,7 @@ class Board:
                     return False
             for i in range(ship.size):
                 self.grid[row + i][col] = "S"
+            ship.coords = [(row + i, col) for i in range(ship.size)]
         self.ships.append(ship)
         return True
 
@@ -167,3 +171,140 @@ class HuntTargetComputer(ComputerPlayer):
         self.target_queue = [
             cell for cell in self.target_queue if cell not in ship_coords
         ]
+
+
+class ProbabilityComputer(ComputerPlayer):
+    """A computer player that guesses based on probability mapping."""
+
+    def __init__(self, name: str, ship_sizes: list[int]) -> None:
+        """Initialize with ship sizes to track remaining ships."""
+        super().__init__(name)
+        self.remaining_ships: list[int] = ship_sizes
+        self.probability_grid: list[list[int]] = [[0] * 10 for _ in range(10)]
+
+    def _reset_probability_grid(self) -> None:
+        """Reset all probability scores to zero."""
+        self.probability_grid = [[0] * 10 for _ in range(10)]
+
+    def _is_cell_available(self, row: int, col: int) -> bool:
+        """Return True if a cell is empty and has not been guessed."""
+        return not self.has_guessed(row, col)
+
+    def _update_probabilities(self) -> None:
+        """Calculate probability scores for every cell based on remaining ships."""
+        self._reset_probability_grid()
+        for size in self.remaining_ships:
+            for row in range(10):
+                for col in range(10):
+                    if col + size <= 10:
+                        if all(
+                            self._is_cell_available(row, col + i) for i in range(size)
+                        ):
+                            for i in range(size):
+                                self.probability_grid[row][col + i] += 1
+                    if row + size <= 10:
+                        if all(
+                            self._is_cell_available(row + i, col) for i in range(size)
+                        ):
+                            for i in range(size):
+                                self.probability_grid[row + i][col] += 1
+
+    def make_guess(self) -> tuple[int, int]:
+        """Return the cell with the highest probability score."""
+        self._update_probabilities()
+        best_score = -1
+        best_cell = (0, 0)
+        for row in range(10):
+            for col in range(10):
+                score = self.probability_grid[row][col]
+                if score > best_score and not self.has_guessed(row, col):
+                    best_score = score
+                    best_cell = (row, col)
+        return best_cell
+
+    def register_sunk(self, size: int) -> None:
+        """Remove the smallest matching ship from remaining ships."""
+        if size in self.remaining_ships:
+            self.remaining_ships.remove(size)
+
+
+class Game:
+    """Coordinates two players and runs the Battleship game loop."""
+
+    SHIPS: list[tuple[str, int]] = [
+        ("Carrier", 5),
+        ("Battleship", 4),
+        ("Cruiser", 3),
+        ("Submarine", 3),
+        ("Destroyer", 2),
+    ]
+
+    def __init__(self, player1: Player, player2: Player) -> None:
+        """Initialize the game with two players."""
+        self.player1: Player = player1
+        self.player2: Player = player2
+        self.current_player: Player = player1
+        self.opponent: Player = player2
+
+    def _switch_turns(self) -> None:
+        """Swap the current player and opponent."""
+        self.current_player, self.opponent = self.opponent, self.current_player
+
+    def _setup_board(self, player: Player) -> None:
+        """Place all ships randomly on a player's board."""
+        for name, size in self.SHIPS:
+            ship = Ship(name, size)
+            placed = False
+            while not placed:
+                row = random.randint(0, 9)
+                col = random.randint(0, 9)
+                direction = random.choice(["H", "V"])
+                placed = player.board.place_ship(ship, row, col, direction)
+
+    def setup(self) -> None:
+        """Set up both players' boards."""
+        self._setup_board(self.player1)
+        self._setup_board(self.player2)
+
+    def process_guess(
+        self, guesser: Player, target: Player, row: int, col: int
+    ) -> bool:
+        """Process a guess against the target's board. Return True if a hit."""
+        guesser.record_guess(row, col)
+        cell = target.board.grid[row][col]
+        if cell == "S":
+            target.board.grid[row][col] = "X"
+            print(f"{guesser.name} got a HIT at ({row + 1}, {col + 1})!")
+            for ship in target.board.ships:
+                if (row, col) in ship.coords:
+                    ship.hit()
+                    if ship.is_sunk():
+                        print(f"{guesser.name} sunk the {ship.name}!")
+            return True
+        else:
+            target.board.grid[row][col] = "O"
+            print(f"{guesser.name} missed at ({row + 1}, {col + 1}).")
+            return False
+
+    def check_winner(self, player: Player) -> bool:
+        """Return True if all of the player's ships have been sunk."""
+        return all(ship.is_sunk() for ship in player.board.ships)
+
+    def play_turn(self) -> None:
+        """Play a single turn for the current player."""
+        print(f"\n{self.current_player.name}'s turn.")
+        print("Opponent's board:")
+        self.opponent.board.display()
+        row, col = self.current_player.make_guess()
+        self.process_guess(self.current_player, self.opponent, row, col)
+
+    def run(self) -> None:
+        """Run the main game loop until one player wins."""
+        self.setup()
+        print("Welcome to Battleship!")
+        while True:
+            self.play_turn()
+            if self.check_winner(self.opponent):
+                print(f"\n{self.current_player.name} wins!")
+                break
+            self._switch_turns()
